@@ -83,6 +83,45 @@ class CrossSectionFissionAverageMap(CrossSectionBaseMap):
                 self._add_lists(
                     (idcs1red, spec_idcs), np.array(rows_red.index), propfun
                 )
+                # be9eval generalization (2026-12-01, ruling 2a): delta basis
+                # elements `xsdelta_<k>` of the same reaction (ENERGY = E_R,
+                # PRIOR = integrated cross section A) add A * g(E_R), with g
+                # the normalized own spectrum (density at E_R / integral).
+                deltas = priortable[
+                    priortable['NODE'].str.fullmatch(r'xsdelta_\d+', na=False)
+                    & priortable['REAC'].str.fullmatch(preac, na=False)
+                ]
+                for didx, e_r in zip(deltas.index, deltas['ENERGY']):
+                    if any(el != 'lin-lin' for el in spec_interp):
+                        raise ValueError(
+                            f'delta element with own spectrum of {node}: '
+                            'lin-lin spectrum required'
+                        )
+                    propfun_d = self._generate_delta_propagate(
+                        ens_s, spec_interp, float(e_r), len(rows_red)
+                    )
+                    self._add_lists(
+                        (np.array([didx]), spec_idcs),
+                        np.array(rows_red.index), propfun_d
+                    )
+
+    def _generate_delta_propagate(self, ens_s, spec_interp, e_r, num_points):
+        # fixed linear-interpolation weights of the spectrum points at e_r
+        w = np.zeros(len(ens_s))
+        if ens_s[0] <= e_r <= ens_s[-1]:
+            k = int(np.clip(np.searchsorted(ens_s, e_r, side='right') - 1,
+                            0, len(ens_s) - 2))
+            t = (e_r - ens_s[k]) / (ens_s[k + 1] - ens_s[k])
+            w[k], w[k + 1] = 1. - t, t
+
+        def _delta_propagate(deltaobj, raw_specobj):
+            # constant created inside the (traced) function, as the other
+            # atomic propagators do: valid in every tf.function graph
+            wtf = tf.constant(w, dtype=tf.float64)
+            specint = IntegralInterp(ens_s, spec_interp)(raw_specobj)
+            g = tf.reduce_sum(wtf * raw_specobj) / specint
+            return tf.ones((num_points,), dtype=tf.float64) * deltaobj[0] * g
+        return _delta_propagate
 
     def _prepare_propagate_global(self, priortable, exptable):
         expmask = np.array(
@@ -91,6 +130,11 @@ class CrossSectionFissionAverageMap(CrossSectionBaseMap):
         )
         priormask = (priortable['REAC'].str.match('MT:1-R1:', na=False) &
                      priortable['NODE'].str.match('xsid_', na=False))
+        if priortable['NODE'].str.fullmatch(r'xsdelta_\d+', na=False).any():
+            raise NotImplementedError(
+                'delta elements (xsdelta_<k>) are supported only for SACS '
+                'datasets with their own spectrum (spec_<NS>)'
+            )
 
         is_fis_row = priortable['NODE'].str.fullmatch('fis', na=False)
         if not is_fis_row.any():

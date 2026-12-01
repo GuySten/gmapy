@@ -44,9 +44,10 @@ class CrossSectionFissionAverageMap(CrossSectionBaseMap):
         priormask = (priortable['REAC'].str.match('MT:1-R1:', na=False) &
                      priortable['NODE'].str.match('xsid_', na=False))
 
-        if priortable['NODE'].str.fullmatch(r'spec_\d+', na=False).any():
+        if priortable['NODE'].str.fullmatch(r'(spec|xsdelta)_\d+', na=False).any():
             raise NotImplementedError(
-                'per-dataset SACS spectra (spec_<NS> rows) are supported '
+                'per-dataset SACS spectra (spec_<NS> rows) and delta elements '
+                '(xsdelta_<k>) are supported '
                 'by the tensorflow mapping only'
             )
 
