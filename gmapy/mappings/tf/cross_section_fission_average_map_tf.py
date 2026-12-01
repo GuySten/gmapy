@@ -24,6 +24,67 @@ class CrossSectionFissionAverageMap(CrossSectionBaseMap):
         ).any()
 
     def _prepare_propagate(self, priortable, exptable):
+        # Generalization (be9eval, 2026-12-01): a SACS dataset `exp_<NS>` may
+        # bring its own fixed point-wise spectrum as prior rows with NODE
+        # `spec_<NS>` (INTERP column required, e.g. 'lin-lin').  Those rows
+        # are averaged with their own spectrum; all other SACS rows take the
+        # unchanged path below with the global fission spectrum `fis`.
+        expmask0 = np.array(
+            exptable['REAC'].str.match('MT:6-R1:', na=False) &
+            exptable['NODE'].str.match('exp_', na=False)
+        )
+        is_own_row = priortable['NODE'].str.fullmatch(r'spec_\d+', na=False)
+        if is_own_row.any():
+            own_nodes = set(priortable.loc[is_own_row, 'NODE'])
+            spec_name = exptable['NODE'].str.replace('exp_', 'spec_', n=1, regex=False)
+            has_own = np.array(spec_name.isin(own_nodes)) & expmask0
+            if has_own.any():
+                self._prepare_propagate_own_spectrum(
+                    priortable, exptable[has_own], is_own_row
+                )
+            if not (expmask0 & ~has_own).any():
+                return
+            exptable = exptable[~has_own]
+        self._prepare_propagate_global(priortable, exptable)
+
+    def _prepare_propagate_own_spectrum(self, priortable, exptable, is_own_row):
+        xsmask = (priortable['REAC'].str.match('MT:1-R1:', na=False) &
+                  priortable['NODE'].str.match('xsid_', na=False))
+        for node in exptable['NODE'].unique():
+            spectable = priortable[
+                priortable['NODE'].str.fullmatch('spec_' + node[4:], na=False)
+            ]
+            spec_interp = get_fission_spectrum_interp(spectable)
+            if spec_interp is None:
+                raise ValueError(
+                    f'own spectrum of {node} must be point-wise '
+                    '(INTERP column with lin-lin or log-log laws)'
+                )
+            ens_s = np.array(spectable['ENERGY'].to_numpy())
+            spec_idcs = np.array(spectable.index, copy=True)
+            rows = exptable[exptable['NODE'] == node]
+            for curreac in rows['REAC'].unique():
+                preac = curreac.replace('MT:6-', 'MT:1-')
+                priortable_red = priortable[
+                    xsmask & priortable['REAC'].str.fullmatch(preac, na=False)
+                ]
+                ens1 = np.array(priortable_red['ENERGY'].to_numpy())
+                outside = (ens_s < ens1.min()) | (ens_s > ens1.max())
+                if np.any(spectable['PRIOR'].to_numpy()[outside] != 0.):
+                    raise ValueError(
+                        f'own spectrum of {node} is non-zero outside the '
+                        f'energy mesh of {preac}'
+                    )
+                idcs1red = np.array(priortable_red.index)
+                rows_red = rows[rows['REAC'] == curreac]
+                propfun = self._generate_atomic_propagate(
+                    ens_s, None, spec_interp, ens1, len(rows_red)
+                )
+                self._add_lists(
+                    (idcs1red, spec_idcs), np.array(rows_red.index), propfun
+                )
+
+    def _prepare_propagate_global(self, priortable, exptable):
         expmask = np.array(
             exptable['REAC'].str.match('MT:6-R1:', na=False) &
             exptable['NODE'].str.match('exp_', na=False)

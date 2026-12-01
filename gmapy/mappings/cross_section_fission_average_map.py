@@ -44,6 +44,12 @@ class CrossSectionFissionAverageMap(CrossSectionBaseMap):
         priormask = (priortable['REAC'].str.match('MT:1-R1:', na=False) &
                      priortable['NODE'].str.match('xsid_', na=False))
 
+        if priortable['NODE'].str.fullmatch(r'spec_\d+', na=False).any():
+            raise NotImplementedError(
+                'per-dataset SACS spectra (spec_<NS> rows) are supported '
+                'by the tensorflow mapping only'
+            )
+
         is_fis_row = priortable['NODE'].str.fullmatch('fis', na=False)
         if not is_fis_row.any():
             raise IndexError('fission spectrum missing')
