@@ -12,7 +12,10 @@ where m is gmapy's (tensorflow) compound map, x the adjustable prior parameters,
 prior mean and covariance, and V(x) the experimental covariance: relative (gmapy convention,
 fraction^2) and rescaled by the model prediction, so that it is free of Peelle's Pertinent
 Puzzle.  Points listed in `no_ppp_idcs` are rescaled by the data instead (GMA's convention for
-SACS); the default rescales every point by the prediction.
+SACS); the default rescales every point by the prediction.  V(x) is evaluated at the current
+iterate and held fixed within a step, so the iteration converges to the point where the
+gradient of chi2 at fixed V vanishes (the usual GLS solution with a prediction-scaled
+covariance), not to the minimum of chi2 with V varying.
 
 Returned with the posterior mean and covariance (inverse of J^T V^-1 J + P^-1 at the solution)
 is the logarithm of the marginal likelihood of the linearised Gaussian model,
