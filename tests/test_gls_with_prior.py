@@ -80,6 +80,18 @@ class TestGaussianPriorGLS(unittest.TestCase):
         np.testing.assert_allclose(res['x'], self.mu[1:] * 1e-3 + K @ (y - S @ self.mu[1:] * 1e-3),
                                    rtol=1e-9)
 
+    def test_data_scaled_part(self):
+        # all of the covariance in the data-scaled part == all rows in no_ppp_idcs
+        a = self.model.solve(self.mu, self.P, self.R, no_ppp_idcs=np.arange(8))
+        b = self.model.solve(self.mu, self.P, np.zeros_like(self.R), relcov_data=self.R)
+        np.testing.assert_allclose(a['x'], b['x'], rtol=1e-12)
+        np.testing.assert_allclose(a['cov'], b['cov'], rtol=1e-10, atol=1e-14)
+        # a split between the two parts gives V = D_m R1 D_m + D_y R2 D_y at the solution
+        c = self.model.solve(self.mu, self.P, 0.5 * self.R, relcov_data=0.5 * self.R)
+        m = self.S @ c['x']
+        V = 0.5 * self.R * (np.outer(m, m) + np.outer(self.data, self.data))
+        np.testing.assert_allclose(c['data_cov'], V, rtol=1e-12)
+
     def test_wrong_adjustable_length(self):
         pt, et = tables(self.data_ens, self.data)
         with self.assertRaises(IndexError):

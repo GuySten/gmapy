@@ -67,19 +67,26 @@ class GaussianPriorGLS:
         out[self.adj_idcs] = x
         return out
 
-    def _cov(self, m, relcov, no_ppp_idcs):
+    def _cov(self, m, relcov, no_ppp_idcs, relcov_data=None):
         scale = m.copy()
         if no_ppp_idcs is not None:
             scale[no_ppp_idcs] = self.y[no_ppp_idcs]
-        return relcov * np.outer(scale, scale)
+        V = relcov * np.outer(scale, scale)
+        if relcov_data is not None:
+            V = V + relcov_data * np.outer(self.y, self.y)
+        return V
 
     def solve(self, prior_mean, prior_cov, relcov, x0=None, no_ppp_idcs=None,
-              max_iters=50, rel_tol=1e-10, must_converge=True):
+              max_iters=50, rel_tol=1e-10, must_converge=True, relcov_data=None):
         """Posterior mode, covariance and diagnostics.
 
         prior_mean, prior_cov : prior of the adjustable parameters (same order as
             `adjustable`), in the units of the prior table.
-        relcov : relative experimental covariance (fraction^2), rows as in `exptable`.
+        relcov : relative experimental covariance (fraction^2), rows as in `exptable`,
+            rescaled by the prediction (rows in `no_ppp_idcs`: by the data).
+        relcov_data : optional further relative covariance that is always rescaled by the
+            data (for instance counting statistics, or to compare with an evaluation that
+            scaled some components by the data).
         """
         mu = np.asarray(prior_mean, dtype=np.float64)
         P = np.asarray(prior_cov, dtype=np.float64)
@@ -99,7 +106,7 @@ class GaussianPriorGLS:
         for it in range(max_iters):
             m = self.propagate(x)
             S = self.jacobian(x)
-            V = self._cov(m, R, no_ppp_idcs)
+            V = self._cov(m, R, no_ppp_idcs, relcov_data)
             Vi_S = np.linalg.solve(V, S)
             A = S.T @ Vi_S + Pinv
             g = Vi_S.T @ (self.y - m) - Pinv @ (x - mu)
@@ -112,7 +119,7 @@ class GaussianPriorGLS:
             raise ValueError('Gauss-Newton iteration did not converge; increase `max_iters`')
         m = self.propagate(x)
         S = self.jacobian(x)
-        V = self._cov(m, R, no_ppp_idcs)
+        V = self._cov(m, R, no_ppp_idcs, relcov_data)
         Vi_S = np.linalg.solve(V, S)
         A = S.T @ Vi_S + Pinv
         As = A * np.outer(d, d)
